@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>اسکنر سند</title>
+<script src="https://unpkg.com/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<style>
+:root{
+--bg:oklch(96.5% 0.008 215);--surface:oklch(99% 0.004 215);--border:oklch(87% 0.012 215);
+--muted:oklch(58% 0.016 215);--text:oklch(16% 0.02 215);--accent:oklch(51% 0.15 198);
+--accent-hover:oklch(44% 0.15 198);--accent-fg:oklch(99% 0 0);--danger:oklch(50% 0.19 25);
+--radius-sm:10px;--radius-md:16px;--radius-lg:24px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:system-ui,sans-serif;font-size:15px;line-height:1.6;background:var(--bg);color:var(--text);min-height:100vh;overflow-x:hidden}
+.screen{display:none;flex-direction:column;align-items:center;min-height:100vh;opacity:0;transform:translateY(8px);transition:opacity 150ms ease,transform 150ms ease;padding:20px}
+.screen.active{display:flex;opacity:1;transform:translateY(0)}
+.btn{min-height:48px;padding:12px 24px;border:none;border-radius:var(--radius-sm);font-size:15px;font-family:inherit;cursor:pointer;transition:all 150ms ease;font-weight:500}
+.btn-primary{background:var(--accent);color:var(--accent-fg);border-radius:999px}
+.btn-primary:hover{background:var(--accent-hover)}
+.btn-secondary{background:var(--surface);color:var(--text);border:1px solid var(--border)}
+.btn-danger{background:var(--danger);color:var(--accent-fg);border-radius:999px}
+.btn:disabled{opacity:0.5;cursor:not-allowed}
+.spinner{display:inline-block;width:18px;height:18px;border:2.5px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin 0.7s linear infinite;vertical-align:middle;margin-left:8px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.privacy-badge{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border-radius:999px;background:var(--surface);border:1px solid var(--border);color:var(--muted);font-size:13px}
+#screen-start{justify-content:center;text-align:center;gap:20px}
+#screen-start h1{font-size:32px;font-weight:700;color:var(--text)}
+#screen-start .tagline{color:var(--muted);font-size:16px;max-width:320px}
+#cv-status{color:var(--muted);font-size:13px;min-height:20px}
+#screen-camera{position:relative;padding:0;background:#000}
+#screen-camera video,#screen-camera canvas{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover}
+#capture-btn{position:absolute;bottom:calc(24px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:68px;height:68px;border-radius:50%;background:var(--accent);border:4px solid var(--accent-fg);cursor:pointer;z-index:10;transition:transform 150ms ease}
+#capture-btn:active{transform:translateX(-50%) scale(0.92)}
+#cam-back{position:absolute;top:calc(12px + env(safe-area-inset-top));left:12px;z-index:10;background:rgba(0,0,0,0.5);color:#fff;border:none;border-radius:50%;width:40px;height:40px;font-size:20px;cursor:pointer}
+#cam-error{display:none;position:absolute;inset:0;background:rgba(0,0,0,0.85);z-index:20;flex-direction:column;align-items:center;justify-content:center;color:#fff;text-align:center;gap:16px;padding:20px}
+#screen-review{padding:0;align-items:stretch}
+#review-canvas-wrap{position:relative;width:100%;flex:1;overflow:hidden;background:#111}
+#review-canvas{width:100%;height:100%;object-fit:contain;display:block}
+.review-bar{display:flex;gap:12px;padding:16px 20px;background:var(--surface);border-top:1px solid var(--border);justify-content:center}
+#screen-result{gap:16px;padding:20px;text-align:center}
+#result-canvas{max-width:100%;border:1px solid var(--border);border-radius:var(--radius-md);margin:10px 0}
+.mode-row{display:flex;gap:0;border-radius:999px;overflow:hidden;border:1px solid var(--border)}
+.mode-row button{padding:10px 20px;border:none;background:var(--surface);color:var(--text);font-family:inherit;font-size:14px;cursor:pointer;transition:all 150ms ease}
+.mode-row button.active{background:var(--accent);color:var(--accent-fg)}
+.result-bar{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+#toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);background:rgba(20,20,20,0.92);color:#fff;padding:12px 20px;border-radius:999px;font-size:14px;opacity:0;pointer-events:none;transition:all 200ms ease;z-index:99}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+
+<div id="screen-start" class="screen active">
+<h1>اسکنر سند</h1>
+<p class="tagline">از کاغذ، رسید یا کارت عکس بگیرید — صاف و تمیزش می‌کنیم</p>
+<div class="privacy-badge"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>عکس از دستگاهتان خارج نمی‌شود</div>
+<button id="btn-start" class="btn btn-primary" style="margin-top:12px;min-width:200px" disabled><span class="spinner"></span> آماده‌سازی...</button>
+<input id="file-input" type="file" accept="image/*" hidden>
+<button id="btn-upload" class="btn btn-secondary" style="margin-top:12px" disabled>بارگذاری عکس از گالری</button>
+<div id="cv-status">در حال آماده‌سازی موتور پردازش…</div>
+</div>
+
+<div id="screen-camera" class="screen">
+<video id="cam-video" autoplay playsinline muted></video>
+<canvas id="cam-overlay"></canvas>
+<button id="cam-back">→</button>
+<button id="capture-btn"></button>
+<div id="cam-error"><p id="cam-error-text">دسترسی به دوربین رد شد</p><div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center"><button class="btn btn-danger" id="cam-retry">تلاش مجدد</button><button class="btn btn-secondary" id="cam-error-back">بازگشت</button></div></div>
+</div>
+
+<div id="screen-review" class="screen">
+<div id="review-canvas-wrap"><canvas id="review-canvas"></canvas></div>
+<div class="review-bar">
+<button id="btn-process" class="btn btn-primary">پردازش</button>
+<button id="btn-retake" class="btn btn-secondary">بازگشت</button>
+</div>
+</div>
+
+<div id="screen-result" class="screen">
+<canvas id="result-canvas"></canvas>
+<div class="mode-row">
+<button class="mode-btn active" data-mode="color">رنگی</button>
+<button class="mode-btn" data-mode="gray">خاکستری</button>
+<button class="mode-btn" data-mode="doc">سند</button>
+</div>
+<div class="result-bar">
+<button id="btn-pdf" class="btn btn-primary">دریافت PDF</button>
+<button id="btn-jpg" class="btn btn-secondary">ذخیره JPG</button>
+<button id="btn-png" class="btn btn-secondary">ذخیره PNG</button>
+<button id="btn-newscan" class="btn btn-secondary">اسکن جدید</button>
+</div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+let cvReady=false, cvLoading=false;
+let stream=null, detectTimer=null;
+let capturedImg=null, srcW=0, srcH=0;
+let corners=[{x:0,y:0},{x:0,y:0},{x:0,y:0},{x:0,y:0}];
+let warpedMat=null, lastMode='color';
+let lastVideoQuad=null;
+const $=s=>document.querySelector(s), $$=s=>document.querySelectorAll(s);
+function show(id){$$('.screen').forEach(s=>s.classList.remove('active'));$('#'+id).classList.add('active')}
+let toastTimer=null;
+function toast(msg){
+ const t=$('#toast'); t.textContent=msg; t.classList.add('show');
+ clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),2600);
+}
+
+/* ---------------- OpenCV loader ---------------- */
+const CV_URLS=[
+ 'https://docs.opencv.org/4.8.0/opencv.js',
+ 'https://docs.opencv.org/4.x/opencv.js'
+];
+function loadScript(url){
+ return new Promise((resolve,reject)=>{
+  const s=document.createElement('script');
+  s.src=url; s.async=true;
+  s.onload=()=>resolve(); s.onerror=()=>reject(new Error('failed '+url));
+  document.head.appendChild(s);
+ });
+}
+function waitForCv(timeout){
+ return new Promise(resolve=>{
+  const t0=Date.now();
+  (function check(){
+   try{
+    if(window.cv && window.cv.Mat && window.cv.getPerspectiveTransform && window.cv.warpPerspective && window.cv.findContours){
+     const test=new window.cv.Mat(); test.delete();
+     resolve(true); return;
+    }
+   }catch(e){}
+   if(Date.now()-t0>timeout){resolve(false);return;}
+   setTimeout(check,150);
+  })();
+ });
+}
+async function initOpenCV(){
+ if(cvReady||cvLoading) return; cvLoading=true;
+ const status=$('#cv-status');
+ status.innerHTML='<span class="spinner"></span> در حال آماده‌سازی موتور پردازش…';
+ for(const url of CV_URLS){
+  try{
+   await loadScript(url);
+   const ok=await waitForCv(30000);
+   if(ok){
+    cvReady=true; cvLoading=false;
+    status.textContent='';
+    const b=$('#btn-start'); b.disabled=false; b.textContent='شروع اسکن';
+    const u=$('#btn-upload'); if(u) u.disabled=false;
+    return;
+   }
+  }catch(e){ console.warn(e); }
+ }
+ cvLoading=false;
+ status.innerHTML='<span style="color:var(--danger)">بارگذاری کتابخانهٔ پردازش ناموفق بود. اتصال اینترنت را بررسی کنید.</span><br><button id="cv-retry" class="btn btn-secondary" style="min-height:36px;padding:6px 16px;margin-top:8px">تلاش مجدد</button>';
+ $('#cv-retry').addEventListener('click',()=>{
+  // remove previously injected scripts so they get retried
+  document.querySelectorAll('script[src*="opencv.js"]').forEach(s=>s.remove());
+  try{ delete window.cv; }catch(e){ window.cv=undefined; }
+  initOpenCV();
+ });
+}
+
+/* ---------------- Camera ---------------- */
+async function startCamera(){
+ $('#cam-error').style.display='none';
+ show('screen-camera');
+ try{
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+   throw new Error('unsupported');
+  }
+  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
+  const v=$('#cam-video'); v.srcObject=stream;
+  try{ await v.play(); }catch(e){}
+  clearInterval(detectTimer);
+  detectTimer=setInterval(()=>{ try{ detectQuad(); }catch(e){ console.error(e); } },1200);
+  setTimeout(()=>{ try{ detectQuad(); }catch(e){} }, 600);
+ }catch(e){
+  console.error(e);
+  $('#cam-error-text').textContent = (e && (e.name==='NotAllowedError'||e.name==='SecurityError'))
+    ? 'دسترسی به دوربین رد شد. از تنظیمات مرورگر اجازه بدهید.'
+    : (e && e.message==='unsupported')
+      ? 'مرورگر شما اجازهٔ دسترسی به دوربین را در این حالت نمی‌دهد (به HTTPS نیاز است).'
+      : 'دسترسی به دوربین ممکن نشد.';
+  $('#cam-error').style.display='flex';
+ }
+}
+function stopCamera(){
+ clearInterval(detectTimer); detectTimer=null;
+ if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
+}
+
+/* ---------------- Quad detection ---------------- */
+function orderPoints(pts){
+ const cx=pts.reduce((s,p)=>s+p.x,0)/4, cy=pts.reduce((s,p)=>s+p.y,0)/4;
+ const sorted=[...pts].sort((a,b)=>Math.atan2(a.y-cy,a.x-cx)-Math.atan2(b.y-cy,b.x-cx));
+ let idx=0,min=Infinity;
+ sorted.forEach((p,i)=>{const s=p.x+p.y; if(s<min){min=s;idx=i}});
+ return [...sorted.slice(idx),...sorted.slice(0,idx)];
+}
+function detectLargestQuad(canvas){
+ if(!cvReady||!window.cv) return null;
+ const cv=window.cv;
+ let src=null,gray=null,blur=null,edg=null,dil=null,kernel=null,contours=null,hier=null;
+ let best=null;
+ try{
+  src=cv.imread(canvas);
+  gray=new cv.Mat(); blur=new cv.Mat(); edg=new cv.Mat(); dil=new cv.Mat();
+  kernel=cv.getStructuringElement(cv.MORPH_RECT,new cv.Size(5,5));
+  contours=new cv.MatVector(); hier=new cv.Mat();
+  cv.cvtColor(src,gray,cv.COLOR_RGBA2GRAY);
+  cv.GaussianBlur(gray,blur,new cv.Size(5,5),0);
+  cv.Canny(blur,edg,50,150);
+  cv.dilate(edg,dil,kernel);
+  cv.findContours(dil,contours,hier,cv.RETR_LIST,cv.CHAIN_APPROX_SIMPLE);
+  const area=canvas.width*canvas.height;
+  let bestA=0;
+  for(let i=0;i<contours.size();i++){
+   const c=contours.get(i);
+   try{
+    const per=cv.arcLength(c,true);
+    const ap=new cv.Mat();
+    try{
+     cv.approxPolyDP(c,ap,0.02*per,true);
+     if(ap.rows===4){
+      let convex=true;
+      try{ convex=cv.isContourConvex(ap); }catch(e){}
+      if(convex){
+       const a=Math.abs(cv.contourArea(ap));
+       if(a>bestA && a>area*0.08){
+        bestA=a;
+        if(best) best.delete();
+        best=ap.clone();
+       }
+      }
+     }
+    }finally{ ap.delete(); }
+   }finally{ c.delete(); }
+  }
+  if(!best) return null;
+  const d=best.data32S; const pts=[];
+  for(let i=0;i<4;i++) pts.push({x:d[i*2],y:d[i*2+1]});
+  // reject degenerate quads
+  const w=canvas.width,h=canvas.height;
+  for(const p of pts){ if(p.x<-w*0.05||p.y<-h*0.05||p.x>w*1.05||p.y>h*1.05) return null; }
+  return orderPoints(pts.map(p=>({x:Math.max(0,Math.min(w,p.x)),y:Math.max(0,Math.min(h,p.y))})));
+ }catch(e){
+  console.error(e); return null;
+ }finally{
+  try{ if(best) best.delete(); }catch(e){}
+  for(const m of [src,gray,blur,edg,dil,kernel,contours,hier]){ try{ m && m.delete && m.delete(); }catch(e){} }
+ }
+}
+function detectQuad(){
+ if(!cvReady) return;
+ const v=$('#cam-video'); if(!v.videoWidth) return;
+ const W=480, s=W/v.videoWidth, H=Math.max(1,Math.round(v.videoHeight*s));
+ const tc=document.createElement('canvas'); tc.width=W; tc.height=H;
+ tc.getContext('2d').drawImage(v,0,0,W,H);
+ let pts=null;
+ try{ pts=detectLargestQuad(tc); }catch(e){}
+ const ov=$('#cam-overlay');
+ if(ov.width!==v.videoWidth||ov.height!==v.videoHeight){ ov.width=v.videoWidth; ov.height=v.videoHeight; }
+ if(!ov.width||!ov.height) return;
+ const ctx=ov.getContext('2d'); ctx.clearRect(0,0,ov.width,ov.height);
+ if(pts){
+  lastVideoQuad=pts.map(p=>({x:p.x/W,y:p.y/H}));
+  const kx=ov.width/W, ky=ov.height/H;
+  ctx.strokeStyle='rgba(51,153,255,0.85)';
+  ctx.lineWidth=Math.max(2.5, ov.width/320);
+  ctx.beginPath(); ctx.moveTo(pts[0].x*kx,pts[0].y*ky);
+  for(let i=1;i<4;i++) ctx.lineTo(pts[i].x*kx,pts[i].y*ky);
+  ctx.closePath(); ctx.stroke();
+ } else {
+  lastVideoQuad=null;
+ }
+}
+
+/* ---------------- Capture ---------------- */
+function setCaptured(cap,w,h){
+ capturedImg=cap; srcW=w; srcH=h;
+ if(warpedMat){ try{warpedMat.delete()}catch(e){} warpedMat=null; }
+
+ // try detecting on captured frame
+ let pts=null;
+ try{
+  const ds=Math.min(1,900/Math.max(w,h));
+  const dc=document.createElement('canvas');
+  dc.width=Math.round(w*ds); dc.height=Math.round(h*ds);
+  dc.getContext('2d').drawImage(cap,0,0,dc.width,dc.height);
+  pts=detectLargestQuad(dc);
+  if(pts) pts=pts.map(p=>({x:p.x/ds,y:p.y/ds}));
+ }catch(e){ console.error(e); }
+
+ if(!pts && lastVideoQuad) pts=lastVideoQuad.map(p=>({x:p.x*w,y:p.y*h}));
+ if(!pts) pts=[{x:w*0.08,y:h*0.08},{x:w*0.92,y:h*0.08},{x:w*0.92,y:h*0.92},{x:w*0.08,y:h*0.92}];
+ corners=pts;
+
+ show('screen-review');
+ renderReview();
+}
+function captureFrame(){
+ if(!cvReady) return;
+ clearInterval(detectTimer); detectTimer=null;
+ const v=$('#cam-video'); if(!v.videoWidth) return;
+ const maxSide=1400;
+ const scale=Math.min(1, maxSide/Math.max(v.videoWidth,v.videoHeight));
+ const w=Math.max(1,Math.round(v.videoWidth*scale)), h=Math.max(1,Math.round(v.videoHeight*scale));
+ const cap=document.createElement('canvas'); cap.width=w; cap.height=h;
+ cap.getContext('2d',{willReadFrequently:true}).drawImage(v,0,0,w,h);
+ setCaptured(cap,w,h);
+}
+function loadUploadedFile(file){
+ if(!file) return;
+ const url=URL.createObjectURL(file);
+ const img=new Image();
+ img.onload=()=>{
+  const maxSide=2000;
+  const scale=Math.min(1, maxSide/Math.max(img.naturalWidth,img.naturalHeight));
+  const w=Math.max(1,Math.round(img.naturalWidth*scale)), h=Math.max(1,Math.round(img.naturalHeight*scale));
+  const cap=document.createElement('canvas'); cap.width=w; cap.height=h;
+  cap.getContext('2d',{willReadFrequently:true}).drawImage(img,0,0,w,h);
+  URL.revokeObjectURL(url);
+  setCaptured(cap,w,h);
+ };
+ img.onerror=()=>{ URL.revokeObjectURL(url); toast('خواندن تصویر ناموفق بود'); };
+ img.src=url;
+}
+
+/* ---------------- Review screen ---------------- */
+function displayMetrics(c){
+ const r=c.getBoundingClientRect();
+ const disp=Math.min(r.width/c.width, r.height/c.height)||1;
+ return {r,disp,dispW:c.width*disp,dispH:c.height*disp,
+  offX:r.left+(r.width-c.width*disp)/2, offY:r.top+(r.height-c.height*disp)/2};
+}
+function renderReview(){
+ const c=$('#review-canvas'), ctx=c.getContext('2d');
+ c.width=srcW; c.height=srcH;
+ ctx.drawImage(capturedImg,0,0);
+ const m=displayMetrics(c);
+ const k=1/m.disp; // image px per screen px
+ // dim outside area
+ ctx.save();
+ ctx.beginPath(); ctx.rect(0,0,c.width,c.height);
+ ctx.moveTo(corners[0].x,corners[0].y);
+ for(let i=3;i>=1;i--) ctx.lineTo(corners[i].x,corners[i].y);
+ ctx.closePath(); ctx.fillStyle='rgba(0,0,0,0.45)'; ctx.fill('evenodd');
+ ctx.restore();
+ // outline
+ ctx.strokeStyle='rgba(51,153,255,0.95)'; ctx.lineWidth=3*k;
+ ctx.beginPath(); ctx.moveTo(corners[0].x,corners[0].y);
+ for(let i=1;i<4;i++) ctx.lineTo(corners[i].x,corners[i].y);
+ ctx.closePath(); ctx.stroke();
+ // handles
+ corners.forEach(p=>{
+  ctx.beginPath(); ctx.arc(p.x,p.y,14*k,0,Math.PI*2);
+  ctx.fillStyle='rgba(51,153,255,0.95)'; ctx.fill();
+  ctx.strokeStyle='#fff'; ctx.lineWidth=3*k; ctx.stroke();
+ });
+}
+let dragging=-1;
+function setupReviewCanvas(){
+ const c=$('#review-canvas');
+ const getCoord=(e)=>{
+  const m=displayMetrics(c);
+  const t=e.touches?e.touches[0]:e;
+  return {x:(t.clientX-m.offX)/m.disp, y:(t.clientY-m.offY)/m.disp};
+ };
+ const hitRadius=()=>24/displayMetrics(c).disp;
+ const start=(e)=>{
+  const p=getCoord(e); dragging=-1;
+  let bestD=hitRadius();
+  corners.forEach((cc,i)=>{const d=Math.hypot(cc.x-p.x,cc.y-p.y); if(d<bestD){bestD=d;dragging=i}});
+  if(dragging>=0) e.preventDefault();
+ };
+ const move=(e)=>{
+  if(dragging<0) return;
+  const p=getCoord(e);
+  corners[dragging]={x:Math.max(0,Math.min(srcW,p.x)),y:Math.max(0,Math.min(srcH,p.y))};
+  renderReview();
+  e.preventDefault();
+ };
+ const end=()=>{dragging=-1};
+ c.addEventListener('mousedown',start);
+ window.addEventListener('mousemove',move);
+ window.addEventListener('mouseup',end);
+ c.addEventListener('touchstart',start,{passive:false});
+ window.addEventListener('touchmove',move,{passive:false});
+ window.addEventListener('touchend',end);
+ window.addEventListener('resize',()=>{ if($('#screen-review').classList.contains('active')) renderReview(); });
+}
+
+/* ---------------- Processing ---------------- */
+function computeOutputSize(pts){
+ const tw=Math.hypot(pts[1].x-pts[0].x,pts[1].y-pts[0].y);
+ const bw=Math.hypot(pts[2].x-pts[3].x,pts[2].y-pts[3].y);
+ const lh=Math.hypot(pts[3].x-pts[0].x,pts[3].y-pts[0].y);
+ const rh=Math.hypot(pts[2].x-pts[1].x,pts[2].y-pts[1].y);
+ let w=Math.round(Math.max(tw,bw)), h=Math.round(Math.max(lh,rh));
+ const maxSide=2000;
+ const s=Math.min(1, maxSide/Math.max(w,h));
+ return {w:Math.max(1,Math.round(w*s)), h:Math.max(1,Math.round(h*s))};
+}
+function warpMat(){
+ const cv=window.cv;
+ const out=computeOutputSize(corners);
+ const src=cv.imread(capturedImg);
+ const pts=cv.matFromArray(4,1,cv.CV_32FC2,corners.flatMap(p=>[p.x,p.y]));
+ const dstPts=cv.matFromArray(4,1,cv.CV_32FC2,[0,0,out.w,0,out.w,out.h,0,out.h]);
+ const M=cv.getPerspectiveTransform(pts,dstPts);
+ const dst=new cv.Mat();
+ try{
+  cv.warpPerspective(src,dst,M,new cv.Size(out.w,out.h),cv.INTER_LINEAR,cv.BORDER_CONSTANT,new cv.Scalar(255,255,255,255));
+  warpedMat=dst;
+ }catch(e){ dst.delete(); throw e; }
+ finally{ src.delete(); pts.delete(); dstPts.delete(); M.delete(); }
+}
+function enhanceMat(warped,mode){
+ const cv=window.cv;
+ if(mode==='color'){
+  // mild local-contrast boost on the lightness channel only
+  const tmp=new cv.Mat(), ch=new cv.MatVector();
+  try{
+   cv.cvtColor(warped,tmp,cv.COLOR_RGBA2RGB);
+   cv.cvtColor(tmp,tmp,cv.COLOR_RGB2Lab);
+   cv.split(tmp,ch);
+   const L=ch.get(0), L2=new cv.Mat();
+   const clahe=new cv.CLAHE(1.6,new cv.Size(8,8));
+   clahe.apply(L,L2); clahe.delete();
+   L2.copyTo(L);
+   ch.set(0,L);
+   cv.merge(ch,tmp);
+   const rgb=new cv.Mat(), rgba=new cv.Mat();
+   cv.cvtColor(tmp,rgb,cv.COLOR_Lab2RGB);
+   cv.cvtColor(rgb,rgba,cv.COLOR_RGB2RGBA);
+   rgb.delete(); L2.delete(); L.delete();
+   return rgba;
+  }catch(e){
+   console.warn('color enhance skipped',e);
+   return warped.clone();
+  }finally{
+   try{ tmp.delete(); ch.delete(); }catch(e){}
+  }
+ }
+ const gray=new cv.Mat();
+ cv.cvtColor(warped,gray,cv.COLOR_RGBA2GRAY);
+ try{
+  if(mode==='gray'){
+   let eq=new cv.Mat();
+   try{
+    const clahe=new cv.CLAHE(2.5,new cv.Size(8,8));
+    clahe.apply(gray,eq);
+    clahe.delete();
+   }catch(e){
+    cv.equalizeHist(gray,eq);
+   }
+   const rgba=new cv.Mat();
+   cv.cvtColor(eq,rgba,cv.COLOR_GRAY2RGBA);
+   eq.delete();
+   return rgba;
+  }
+  // doc: adaptive threshold
+  const blur=new cv.Mat();
+  const bin=new cv.Mat();
+  cv.GaussianBlur(gray,blur,new cv.Size(3,3),0);
+  let bs=Math.round(Math.min(warped.cols,warped.rows)/40);
+  if(bs%2===0) bs+=1;
+  bs=Math.max(15,bs);
+  cv.adaptiveThreshold(blur,bin,255,cv.ADAPTIVE_THRESH_GAUSSIAN_C,cv.THRESH_BINARY,bs,12);
+  const rgba=new cv.Mat();
+  cv.cvtColor(bin,rgba,cv.COLOR_GRAY2RGBA);
+  blur.delete(); bin.delete();
+  return rgba;
+ }finally{ gray.delete(); }
+}
+function doProcess(mode){
+ if(!cvReady){ toast('موتور پردازش هنوز آماده نیست'); return; }
+ const btn=$('#btn-process');
+ const restore=()=>{ if(btn){btn.disabled=false; btn.textContent='پردازش';} };
+ btn.disabled=true; btn.innerHTML='<span class="spinner"></span> در حال پردازش…';
+ setTimeout(()=>{
+  try{
+   if(!warpedMat) warpMat();
+   const res=enhanceMat(warpedMat,mode);
+   const rc=$('#result-canvas');
+   rc.width=res.cols; rc.height=res.rows;
+   cv.imshow(rc,res);
+   if(res!==warpedMat){ try{res.delete()}catch(e){} }
+   lastMode=mode;
+   show('screen-result');
+  }catch(e){
+   console.error(e);
+   toast('پردازش تصویر ناموفق بود');
+  }finally{ restore(); }
+ },40);
+}
+
+/* ---------------- Export ---------------- */
+function stamp(){
+ const n=new Date(), p=v=>String(v).padStart(2,'0');
+ return 'scan_'+n.getFullYear()+p(n.getMonth()+1)+p(n.getDate())+'_'+p(n.getHours())+p(n.getMinutes())+p(n.getSeconds());
+}
+function flattenedCanvas(){
+ const c=$('#result-canvas');
+ const tmp=document.createElement('canvas');
+ tmp.width=c.width; tmp.height=c.height;
+ const t=tmp.getContext('2d');
+ t.fillStyle='#fff'; t.fillRect(0,0,tmp.width,tmp.height);
+ t.drawImage(c,0,0);
+ return tmp;
+}
+function downloadPDF(){
+ const c=$('#result-canvas');
+ if(!c.width){ toast('ابتدا یک تصویر را پردازش کنید'); return; }
+ try{
+  const {jsPDF}=window.jspdf;
+  const landscape=c.width>c.height;
+  const doc=new jsPDF({orientation:landscape?'landscape':'portrait',unit:'pt',format:'a4'});
+  const pw=doc.internal.pageSize.getWidth(), ph=doc.internal.pageSize.getHeight();
+  const margin=18;
+  const scale=Math.min((pw-2*margin)/c.width,(ph-2*margin)/c.height);
+  const w=c.width*scale, h=c.height*scale;
+  const data=flattenedCanvas().toDataURL('image/jpeg',0.92);
+  doc.addImage(data,'JPEG',(pw-w)/2,(ph-h)/2,w,h);
+  doc.save(stamp()+'.pdf');
+ }catch(e){ console.error(e); toast('ساخت PDF ناموفق بود'); }
+}
+function saveImage(mime,ext,quality){
+ const c=$('#result-canvas');
+ if(!c.width){ toast('ابتدا یک تصویر را پردازش کنید'); return; }
+ const tmp=flattenedCanvas();
+ const finish=(blob)=>{
+  if(!blob){ toast('ذخیرهٔ تصویر ناموفق بود'); return; }
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a'); a.href=url; a.download=stamp()+'.'+ext;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),5000);
+ };
+ if(tmp.toBlob) tmp.toBlob(finish,mime,quality);
+ else{
+  const durl=tmp.toDataURL(mime,quality);
+  const bin=atob(durl.split(',')[1]); const u8=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) u8[i]=bin.charCodeAt(i);
+  finish(new Blob([u8],{type:mime}));
+ }
+}
+
+/* ---------------- Bindings ---------------- */
+$('#btn-start').addEventListener('click',startCamera);
+$('#btn-upload').addEventListener('click',()=>$('#file-input').click());
+$('#file-input').addEventListener('change',e=>{
+ const f=e.target.files&&e.target.files[0];
+ e.target.value='';
+ if(f) loadUploadedFile(f);
+});
+$('#cam-back').addEventListener('click',()=>{ stopCamera(); show('screen-start'); });
+$('#cam-retry').addEventListener('click',()=>{ $('#cam-error').style.display='none'; startCamera(); });
+$('#cam-error-back').addEventListener('click',()=>{ stopCamera(); show('screen-start'); });
+$('#capture-btn').addEventListener('click',captureFrame);
+$('#btn-retake').addEventListener('click',()=>{
+ show('screen-camera');
+ clearInterval(detectTimer);
+ detectTimer=setInterval(()=>{ try{ detectQuad(); }catch(e){} },1200);
+});
+$('#btn-process').addEventListener('click',()=>doProcess(lastMode||'color'));
+$$('.mode-btn').forEach(b=>b.addEventListener('click',()=>{
+ $$('.mode-btn').forEach(x=>x.classList.remove('active'));
+ b.classList.add('active');
+ doProcess(b.dataset.mode);
+}));
+$('#btn-pdf').addEventListener('click',downloadPDF);
+$('#btn-jpg').addEventListener('click',()=>saveImage('image/jpeg','jpg',0.92));
+$('#btn-png').addEventListener('click',()=>saveImage('image/png','png'));
+$('#btn-newscan').addEventListener('click',()=>{
+ if(warpedMat){ try{warpedMat.delete()}catch(e){} warpedMat=null; }
+ capturedImg=null; lastVideoQuad=null;
+ stopCamera();
+ show('screen-start');
+});
+setupReviewCanvas();
+initOpenCV();
+</script>
+</body>
+</html>
